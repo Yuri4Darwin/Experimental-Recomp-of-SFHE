@@ -2,25 +2,25 @@
 
 0.0.1 (BETA) · Yuri4Darwin
 
-I started this project to bring *Strike Force Heroes Extraction* back to life on Apple Silicon Macs. If you still have the original iOS game, you can use the launcher to build a Mac app from your copy.
+I started this project to bring *Strike Force Heroes Extraction* back to life on Apple Silicon Macs (For now). If you still have the original iOS game, you can use the launcher to build a Mac app from your copy.
 
 The Rust launcher uses static recompilation. It runs a translator that converts the game's ARMv7 instructions to C, then calls Clang to build an ARM64 library. When you press Play, a compatibility layer handles the calls the game expects from its original runtime, and Metal draws each frame.
 
 ## What works so far
 
-I've tested character selection, the first campaign mission and replaying it. Later missions, equipment combinations and long sessions still need testing. Long sessions can exhaust the game's 128 MiB heap. Online services are unavailable.
+I've tested character selection, the first campaign mission (the second mission makes the recomp crash).  equipment combinations and long sessions still need testing. Long sessions can exhaust the game's 128 MiB heap. Online services are unavailable.
 
 ## Before you build
 
 You'll need your own copy of the Extraction HD IPA. This unofficial repository contains the source for the launcher, translator and runtime. It excludes game files, screenshots, compiled game code and saves. The game and its assets belong to their respective owners.
 
-This beta supports one IPA build. Before extracting anything, the launcher checks that the file's SHA-256 digest matches this value.
+This beta supports one IPA build. Before extracting anything, the launcher checks that the file's SHA-256 digest matches this value (idk yet if other IPAs works)
 
 ~~~text
 51cafc6522f7972549952270d28481b63dfa83ab3994d7b8807d37d1213840f3
 ~~~
 
-On an Apple Silicon Mac, install Rust with Cargo, Apple's Command Line Tools with Clang and `llvm-objdump`, and a framework build of Python 3. I tested this release with Python 3.15. Keep the Apple tools installed after building. The game uses them at startup.
+On an Apple Silicon Mac, install brew o macports. then rust with Cargo, Apple's Command Line Tools with Clang and `llvm-objdump`, and a framework build of Python 3. I tested this release with Python 3.15. Keep the Apple tools installed after building. The game uses them at startup.
 
 ## Build and play
 
@@ -54,8 +54,6 @@ Assigning a button that's already in use swaps the two actions. You can bind the
 On a controller, move the cursor with the left stick or D-pad and hold Select to drag. The game handles one touch at a time. It uses the first compatible extended gamepad macOS detects and falls back to the keyboard profile while disconnected. To switch modes manually, press Esc and choose the other profile before restarting.
 
 ## Display and debugging
-
-Turn off Watermark in the launcher to hide the bundled avatar and “recomp by Yuri4Darwin” credit. Both the watermark and FPS counter start enabled.
 
 Open `Debug…` before you play. Click Save to keep your changes or Cancel to discard them.
 
