@@ -1,0 +1,160 @@
+"""Anteprima locale di Extraction HD. Non effettua accessi a servizi iOS."""
+import argparse,ctypes as C,time,sys,os
+from timing import fps_cap,samples
+
+def log(message):
+    if os.getenv("SFHE_LOG")=="1":
+        print(time.strftime("%H:%M:%S"),message,file=sys.stderr,flush=True)
+
+from pathlib import Path
+from metal import Air,Metal,Stop,boot,resize
+from capture import png
+from pointer_air import Pointer
+
+class DesktopInput:
+    def __init__(self,pointer,audio):
+        self.pointer=pointer
+        self.audio=audio
+        self.paused=False
+        self.held=None
+
+    def send(self,kind,x,y):
+        if kind==210:
+            if self.held:
+                self.pointer.send(208,*self.held)
+                self.held=None
+            self.paused=not self.paused
+            if self.audio:
+                if self.paused:self.audio.pause()
+                else:self.audio.resume()
+        elif not self.paused:
+            if kind==207 and self.held:return
+            if kind!=207 and not self.held:return
+            self.held=None if kind==208 else (x,y)
+            self.pointer.send(kind,x,y)
+
+def pump(a):
+    if a.pending_io:return a.pump_io()
+    if a.timeouts:return a.pump_timeout()
+    return False
+
+def progress_path(home):
+    directory=home/'Library'/'Application Support'/'Extraction HD'
+    directory.mkdir(mode=0o700,parents=True,exist_ok=True)
+    return directory/'progress.json'
+
+def run(frames=0,automatic=False,window=True,capture=None,on_frame=None,*,save=True,sound=True):
+    rate=fps_cap(os.getenv("SFHE_LIMIT"))
+    log(f"Starting Metal, cap={rate}, logic=30 Hz")
+    a=Air()
+    if window and save:a.save_path=progress_path(Path.home())
+    root=boot(a)
+    resize(a)
+    a.static("Root","DEBUG",0)
+    a.call(387,a.globals["SH"][1])
+    g=Metal()
+    app=None
+    try:
+        if window and sound:
+            from audio_air import Audio
+            a.audio=Audio()
+        g.connect(a)
+        now=time.monotonic_ns()
+        a.clock_ns=lambda:now
+        for _ in range(512):
+            if not a.pending_io and not a.timeouts:break
+            if not a.pending_io:now=max(now,a.timeouts[0][0])
+            pump(a)
+        if a.pending_io or a.timeouts:raise Stop("Caricamento incompleto")
+        if a.pending_swf:
+            from swf_air import load_soldier
+            load_soldier(a)
+        if window:
+            app=C.CDLL(str(Path(__file__).with_name("air_window.dylib")))
+            app.game_poll.argtypes=[C.POINTER(C.c_double)]
+            app.game_frame.argtypes=[C.c_char_p]
+            app.game_close.restype=None
+            if not app.game_open():raise Stop("Finestra non disponibile")
+        main=a.get(root,'main')
+        pointer=Pointer(a,main)
+        controls=DesktopInput(pointer,a.audio)
+        tick=a._display("flash.events.Event")
+        point=(C.c_double*2)()
+        start=now
+        i=presented=0
+        last_present=0
+        checkpoint=time.monotonic()
+        last_count=0
+        log(f"Ready, files={len(a.read_urls)}")
+
+        while not frames or i<frames:
+            before=time.monotonic()
+            now=start+(i+1)*1_000_000_000//30
+            if app:
+                while True:
+                    kind=app.game_poll(point)
+                    if kind<0:return
+                    if not kind:break
+                    controls.send(kind,*point)
+                    if kind==210:
+                        app.game_paused(int(controls.paused))
+                        last_present=0
+                        log(f"paused={controls.paused}")
+                if controls.paused:
+                    time.sleep(1/30)
+                    continue
+            if on_frame:on_frame(i,pointer)
+            if automatic and i and i%45==0 and i<=360:
+                for kind in (207,208):pointer.send(kind,512.,384.)
+            for _ in range(8):
+                if not pump(a):break
+            a.fire('enterFrame',tick)
+            if a.audio:a.audio.reap()
+            if app:
+                for fraction in samples(rate,time.monotonic()-before):
+                    if fraction<1 and time.monotonic()-before>=fraction/30:continue
+                    g.render(fraction)
+                    rgba=g.readback()
+                    delay=last_present+1/rate-time.monotonic()
+                    if delay>0:time.sleep(delay)
+                    if not app.game_frame(rgba):raise Stop("Presentation failed")
+                    last_present=time.monotonic()
+                    presented+=1
+                if i%90==89:
+                    elapsed=time.monotonic()-checkpoint
+                    log(f"tick={i+1} fps={(presented-last_count)/elapsed:.1f} draws={g.draws} heap={a.cursor} files={len(a.read_urls)} map={a.static('Stats_Maps','num')}")
+                    checkpoint=time.monotonic()
+                    last_count=presented
+            else:
+                g.render()
+            i+=1
+            if app:time.sleep(max(0.,1/30-(time.monotonic()-before)))
+        if capture:capture.write_bytes(png(1024,768,g.pixels()))
+        print('Fotogrammi',i,'draw',g.draws,'file',len(a.read_urls))
+    except Exception as error:
+        log(f"Failure tick={locals().get('i',0)} heap={a.cursor} last={getattr(a,'last',None)} error={error}")
+        raise
+    finally:
+        log(f"Stopped ticks={locals().get('i',0)} presented={locals().get('presented',0)} draws={getattr(g,'draws',0)} heap={a.cursor}")
+        if a.audio:a.audio.close()
+        if app:app.game_close()
+        g.close()
+
+if __name__=='__main__':
+    if os.getenv("SFHE_LOG")=="1":
+        import faulthandler
+        faulthandler.enable()
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--frames',type=int,default=0)
+    parser.add_argument('--automatic',action='store_true')
+    parser.add_argument('--headless',action='store_true')
+    parser.add_argument('--capture',type=Path)
+    parser.add_argument('--no-save',action='store_true')
+    parser.add_argument('--mute',action='store_true')
+    opt=parser.parse_args()
+    if opt.frames<0 or (opt.headless and not opt.frames):parser.error('Indicare --frames positivo')
+    if opt.capture:opt.capture=opt.capture.absolute()
+    try:run(opt.frames,opt.automatic,not opt.headless,opt.capture,save=not opt.no_save,sound=not opt.mute)
+    except Stop as e:
+        print("Anteprima interrotta",e)
+        raise SystemExit(2)
