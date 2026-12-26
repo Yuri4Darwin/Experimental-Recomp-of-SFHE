@@ -2,7 +2,7 @@
 
 0.0.2 (BETA) · Yuri4Darwin
 
-I started this because I wanted to play *Strike Force Heroes Extraction* again, this time on my Mac. If you've still got your Extraction HD IPA and an Apple Silicon Mac, you can try it too.
+I started this because I wanted to play *Strike Force Heroes Extraction*, but this time on my Mac. If you've still got your Extraction HD IPA (maybe other IPA works) and an Apple Silicon Mac, you can try it too.
 
 ## What's new in 0.0.2
 
@@ -12,7 +12,7 @@ One of the weirder crashes was in the Armory. You'd scroll through a few charact
 
 I also fixed the arm rotation in Wetwork and a bug that made sprites disappear for a frame when they flipped. The window now gets frames directly from Metal, which saves a trip through the CPU. Wetwork still ran at around 12 FPS in my automated Metal test, though.
 
-News, Games, Gift, Facebook, Twitter and Game Center now show a message you can dismiss. You can go right back to playing. The services themselves are still unavailable.
+News, Games, Gift, Facebook, Twitter and Game Center now show a message you can dismiss. You can go right back to playing. The services themselves are still unavailable. (better than crash lol)
 
 I've tested character selection, replaying after a defeat, and saving and reloading the first mission. Plenty of gear combinations and later missions are still untested. Long sessions can run through the game's 128 MiB heap.
 
@@ -24,7 +24,7 @@ The Rust launcher translates the game's ARMv7 instructions into C and runs Clang
 
 Bring your own Extraction HD IPA. This unofficial repo has the source for the launcher, translator and runtime. I haven't included game files, screenshots, compiled game code or saves. The game and its assets belong to their respective owners.
 
-This beta only supports one IPA build. The launcher checks the SHA-256 before it extracts any files. Here's the hash it expects.
+This beta only supports one IPA build (not sure tbh). The launcher checks the SHA-256 before it extracts any files. Here's the hash it expects.
 
 ~~~text
 51cafc6522f7972549952270d28481b63dfa83ab3994d7b8807d37d1213840f3
@@ -66,8 +66,6 @@ Assigning a button that's already in use swaps the two actions. You can bind the
 On a controller, move the cursor with the left stick or D-pad and hold Select to drag. The game handles one touch at a time. It uses the first compatible extended gamepad macOS detects and falls back to the keyboard profile while disconnected. To switch modes manually, press Esc and choose the other profile before restarting.
 
 ## Display and debugging
-
-Turn off Watermark in the launcher to hide the bundled avatar and “recomp by Yuri4Darwin” credit. Both the watermark and FPS counter start enabled.
 
 Open `Debug…` before you play. Click Save to keep your changes or Cancel to discard them.
 
