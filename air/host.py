@@ -274,10 +274,17 @@ class Air(Platform,AssetsRuntime):
   if k==0xff000040 and 68<=r[0]<=72:
    r[0]-=64;return 0
   try:
-   if k==0x24ed50 and r[2] not in self.multinames and r[1]&~7 in self.dictionaries and r[13]<=r[2]<len(self.m)-4:
+   if k==0x24ed50 and r[2] not in self.multinames and r[13]<=r[2]<=len(self.m)-4:
+    # Armory swipes construct field names on the guest stack.
+    obj=r[1]&~7
     key=self.u(r[2])
     if key in self.decoded or key in self.constants.values():
-     r[0]=self.dictionaries[r[1]&~7].get(self.string(key),4);return 0
+     name=self.string(key)
+     if obj in self.dictionaries:
+      r[0]=self.dictionaries[obj].get(name,4);return 0
+     if self.obj.get(obj,("",))[0].startswith("Stats_"):
+      result=self.stats_property(r,obj,name)
+      if result!=99:return result
    if k in (0x3534a4,0x353404,0x51b69c,0x51fc74,0x51dc80,0x244bbc,0x51bb44,0x5357bc,0x2316c4,0x24506c,0x51c598,0x51c78c,0x51bf64,0x51d2b0,0x51a9d0,0x51c37c,0x51d7dc,0x234ffc,0x2276b0,0x24b8b8,0x1cb59c,0x24ed50,0x51a85c,0x51add8):
     result=self.asset_service(k,r)
     if result!=99:return result
@@ -294,6 +301,14 @@ class Air(Platform,AssetsRuntime):
     write(self.m,addr,value,'d');r[0]=4;return 0
    if k==0x24ed50 and r[1]&~7==self.parse_global and self.multinames.get(r[2])=='parseFloat':
     r[0]=self.parse_function|1;return 0
+   if k==0x51a85c and r[1] in self.factories and r[2]==0x1a000000:
+    atom=self.u(r[13])
+    if atom&7!=1:return 1
+    target=self.factories[r[1]]
+    actual=self.obj.get(atom&~7,(None,))[0]
+    while actual!=target and actual in self.types:actual=self.types[actual][0]['parent']
+    if atom!=1 and actual!=target:return 1
+    r[0]=atom;return 0
    if k==0x51a85c and r[1] in self.factories and r[2]==0x11000000:
     value=self.u(r[13])
     if value and self.obj.get(value,(None,))[0]!=self.factories[r[1]]:return 1
@@ -448,6 +463,12 @@ class Air(Platform,AssetsRuntime):
     mode,profile=[self.string(self.u(r[13]+offset)) for offset in (0,4)]
     self.context_requests.append((self.stage3d,mode,profile))
     r[0]=4;return 0
+   if k==0x418070 and r[0]==self.globals['UT'][1]:
+    # The original thousands separator helper uses an unsupported string operation.
+    value=struct.unpack('<d',struct.pack('<2I',r[1],r[2]))[0]
+    if value.is_integer() and 0<=value<1e15:
+     r[0]=self.intern(format(int(value),','));r[15]=r[14];return 0
+    return 99
    if k==0x248608 and r[0] in self.constants.values():
     start,end=struct.unpack('<2d',struct.pack('<4I',*r[1:4],self.u(r[13])))
     text=self.string(r[0]);r[0]=self.intern(text[int(start):int(end)]);return 0
@@ -1013,7 +1034,7 @@ class Air(Platform,AssetsRuntime):
      self.send(p,prop,int(atom==13),kind=3);r[0]=4;return 0
     if self.obj[p][0] in ("TextField","Button") and prop=="text" and atom&7==2:
      self.send(p,prop,atom&~7,kind=3);r[0]=4;return 0
-    if "mPivotX" in self.layouts.get(self.obj[p][0],(0,{}))[1] and prop in ("width","height","x","y","scaleX","scaleY","alpha","pivotX","pivotY"):
+    if "mPivotX" in self.layouts.get(self.obj[p][0],(0,{}))[1] and prop in ("width","height","x","y","scaleX","scaleY","alpha","pivotX","pivotY","rotation"):
      if atom&7==6:number=C.c_int32(atom).value>>3
      elif atom&7==7:number=read(self.m,atom&~7,"d")
      else:return 1
@@ -1221,6 +1242,11 @@ class Air(Platform,AssetsRuntime):
      seq.append(item)
     else:seq[idx]=item
     r[0]=4;return 0
+   if k==0xff000048:
+    seq=self.arrays.get(r[0])
+    if seq is None:return 1
+    r[0]=seq[r[1]] if r[1]<len(seq) else 4
+    return 0
    if k==0xff000008 and site in (0x478440,0x518dd8):
     seq=self.vectors[r[0]];r[0]=(seq[r[1]]|1) if r[1]<len(seq) else 4;return 0
    if k==0xff000008:r[0]=self.vectors[r[0]][r[1]];return 0

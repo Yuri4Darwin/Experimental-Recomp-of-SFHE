@@ -18,7 +18,7 @@ static NSImage *asset(NSString *file){
     [bg drawInRect:NSMakeRect(0,0,328,488) angle:90];
     [rgb(0xff9c36) setFill]; NSRectFill(NSMakeRect(36,168,46,5));
     [@"SFHE" drawAtPoint:NSMakePoint(32,177) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:82 weight:NSFontWeightBlack],NSForegroundColorAttributeName:NSColor.whiteColor}];
-    [@"0.0.1 (BETA)" drawAtPoint:NSMakePoint(36,282) withAttributes:@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:18 weight:NSFontWeightBold],NSForegroundColorAttributeName:rgb(0xffad59)}];
+    [@"0.0.2 (BETA)" drawAtPoint:NSMakePoint(36,282) withAttributes:@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:18 weight:NSFontWeightBold],NSForegroundColorAttributeName:rgb(0xffad59)}];
     [@"Yuri4Darwin" drawAtPoint:NSMakePoint(36,436) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:16 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:rgb(0xb7c9e6)}];
     [rgb(0x2a3241) setFill];
     for(int y=139;y<=291;y+=76)NSRectFill(NSMakeRect(364,y,352,1));

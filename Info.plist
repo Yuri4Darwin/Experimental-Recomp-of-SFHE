@@ -7,7 +7,7 @@
 	<key>CFBundleExecutable</key>
 	<string>ExtractionHD</string>
 	<key>CFBundleGetInfoString</key>
-	<string>0.0.1 (BETA) · Yuri4Darwin</string>
+	<string>0.0.2 (BETA) · Yuri4Darwin</string>
 	<key>CFBundleIdentifier</key>
 	<string>local.extractionhd.preview</string>
 	<key>CFBundleName</key>
@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.0.1</string>
+	<string>0.0.2</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

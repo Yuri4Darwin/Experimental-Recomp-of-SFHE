@@ -104,6 +104,12 @@ class Platform(SaveRuntime,Buffers):
    if q in ("Array","Date","flash.geom.Point","flash.geom.Rectangle","flash.geom.Matrix","flash.media.SoundTransform","flash.media.SoundChannel"):self.shared_vt[q]=vt
   p=self.alloc(32 if q=="Date" else 64 if q in ("Array","flash.geom.Point","flash.geom.Rectangle") else 256)
   self.put(p+8,vt);self.put(p+4,0x40000000)
+  if q=='Array':
+   # Inline indexed reads in translated code use the native slot at +72.
+   if not hasattr(self,'array_native'):
+    self.array_native=self.alloc(80)
+    self.put(self.array_native+72,0xff000048)
+   self.put(p,self.array_native)
   if q=='flash.utils.ByteArray':
    if not hasattr(self,'byte_native'):
     self.byte_native=self.alloc(80);self.put(self.byte_native+72,0xff000030)

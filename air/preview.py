@@ -1,13 +1,13 @@
 """Anteprima locale di Extraction HD. Non effettua accessi a servizi iOS."""
 import argparse,ctypes as C,time,sys,os
-from timing import fps_cap,samples
+from timing import fps_cap,samples,frame_delay
 
 def log(message):
     if os.getenv("SFHE_LOG")=="1":
         print(time.strftime("%H:%M:%S"),message,file=sys.stderr,flush=True)
 
 from pathlib import Path
-from metal import Air,Metal,Stop,boot,resize
+from metal import Air,Metal,Stop,boot,resize,lib
 from capture import png
 from pointer_air import Pointer
 
@@ -58,6 +58,8 @@ def run(frames=0,automatic=False,window=True,capture=None,on_frame=None,*,save=T
         if window and sound:
             from audio_air import Audio
             a.audio=Audio()
+        device=lib.air_display_device(g.ptr) if window and not capture and not os.getenv("SFHE_READBACK") else None
+        screen=None
         g.connect(a)
         now=time.monotonic_ns()
         a.clock_ns=lambda:now
@@ -75,8 +77,19 @@ def run(frames=0,automatic=False,window=True,capture=None,on_frame=None,*,save=T
             app.game_frame.argtypes=[C.c_char_p]
             app.game_close.restype=None
             if not app.game_open():raise Stop("Finestra non disponibile")
+            if device:
+                app.game_display.argtypes=[C.c_void_p]
+                app.game_display.restype=C.c_void_p
+                app.game_presented.restype=None
+                screen=app.game_display(device)
+                if not screen:raise Stop("Cannot create the Metal display layer")
+                log("Metal display enabled")
         main=a.get(root,'main')
         pointer=Pointer(a,main)
+        if app:
+            app.game_offline.argtypes=[C.c_int]
+            app.game_offline.restype=None
+            pointer.offline=lambda name:app.game_offline({'games':0,'news':1,'gift':2,'facebook':3,'twitter':3,'gamecenter':3}[name])
         controls=DesktopInput(pointer,a.audio)
         tick=a._display("flash.events.Event")
         point=(C.c_double*2)()
@@ -85,6 +98,7 @@ def run(frames=0,automatic=False,window=True,capture=None,on_frame=None,*,save=T
         last_present=0
         checkpoint=time.monotonic()
         last_count=0
+        logic=render=present=0.
         log(f"Ready, files={len(a.read_urls)}")
 
         while not frames or i<frames:
@@ -111,17 +125,29 @@ def run(frames=0,automatic=False,window=True,capture=None,on_frame=None,*,save=T
             a.fire('enterFrame',tick)
             if a.audio:a.audio.reap()
             if app:
+                logic+=time.monotonic()-before
                 for fraction in samples(rate,time.monotonic()-before):
                     if fraction<1 and time.monotonic()-before>=fraction/30:continue
+                    t=time.monotonic()
                     g.render(fraction)
-                    rgba=g.readback()
-                    delay=last_present+1/rate-time.monotonic()
+                    rgba=None if screen else g.readback()
+                    render+=time.monotonic()-t
+                    delay=frame_delay(rate,last_present,time.monotonic())
                     if delay>0:time.sleep(delay)
-                    if not app.game_frame(rgba):raise Stop("Presentation failed")
                     last_present=time.monotonic()
+                    if screen:
+                        status=lib.air_present(g.ptr,screen)
+                        if status==2:continue
+                        if not status:raise Stop("Metal presentation failed")
+                        app.game_presented()
+                    elif not app.game_frame(rgba):raise Stop("Presentation failed")
+                    present+=time.monotonic()-last_present
                     presented+=1
                 if i%90==89:
                     elapsed=time.monotonic()-checkpoint
+                    frames_in_sample=max(1,presented-last_count)
+                    log(f"logic_ms={logic*1000/90:.2f} metal_ms={render*1000/frames_in_sample:.2f} present_ms={present*1000/frames_in_sample:.2f}")
+                    logic=render=present=0.
                     log(f"tick={i+1} fps={(presented-last_count)/elapsed:.1f} draws={g.draws} heap={a.cursor} files={len(a.read_urls)} map={a.static('Stats_Maps','num')}")
                     checkpoint=time.monotonic()
                     last_count=presented

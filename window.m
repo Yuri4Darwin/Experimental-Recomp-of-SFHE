@@ -45,6 +45,23 @@ int game_poll(double *xy){
     [view.input removeObjectAtIndex:0];return entry[0].intValue;
  }
 }
+void *game_display(void *device){
+ @autoreleasepool {
+    if(!device || !view)return NULL;
+    CAMetalLayer *screen=[CAMetalLayer layer];
+    screen.device=(__bridge id<MTLDevice>)device;
+    screen.framebufferOnly=NO;
+    screen.frame=view.layer.bounds;
+    screen.autoresizingMask=kCALayerWidthSizable|kCALayerHeightSizable;
+    screen.drawableSize=CGSizeMake(1024,768);
+    screen.contentsGravity=kCAGravityResizeAspect;
+    [view.layer insertSublayer:screen atIndex:0];
+    return (__bridge void *)screen;
+ }
+}
+void game_presented(void){
+ @autoreleasepool {countFrame();}
+}
 int game_frame(const void *rgba){
  @autoreleasepool {
     NSData *data=[NSData dataWithBytes:rgba length:1024*768*4];
@@ -66,3 +83,5 @@ void game_close(void){
 void game_paused(int paused){
  @autoreleasepool {since=0;frames=0;view.paused=paused!=0;[view refreshTitle];}
 }
+
+#include "offline.h"
