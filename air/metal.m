@@ -1,4 +1,5 @@
 #import <Metal/Metal.h>
+#import <QuartzCore/CAMetalLayer.h>
 #import <Foundation/Foundation.h>
 
 @interface AirBatch:NSObject
@@ -18,7 +19,7 @@
 @property(strong) NSArray<AirBatch *> *previous;
 @property(strong) id<MTLBuffer> stream;
 @property MTLClearColor background;
-@property BOOL clearColor,partial;
+@property BOOL clearColor,partial,windowed;
 
 @property(strong) id<MTLCommandQueue> queue;
 @property(strong) id<MTLTexture> color;
@@ -39,13 +40,41 @@ void *air_open(void) {
 }
 void air_close(void *ptr) { if(ptr) CFRelease(ptr); }
 
+// Select the display format before allocating attachments or pipelines.
+void *air_display_device(void *ptr){
+    AirSurface *s=(__bridge AirSurface *)ptr;
+    if(!s || s.color)return NULL;
+    s.windowed=YES;
+    return (__bridge void *)s.device;
+}
+int air_present(void *ptr,void *layer){
+ @autoreleasepool {
+    AirSurface *s=(__bridge AirSurface *)ptr;
+    CAMetalLayer *screen=(__bridge CAMetalLayer *)layer;
+    if(!s.windowed || !screen || !s.color || screen.device!=s.device)return 0;
+    id<CAMetalDrawable> frame=[screen nextDrawable];
+    if(!frame)return 2;
+    if(frame.texture.width!=s.color.width || frame.texture.height!=s.color.height ||
+       frame.texture.pixelFormat!=s.color.pixelFormat)return 0;
+    // The same queue orders the copy before the next write to the color target.
+    id<MTLCommandBuffer> cb=[s.queue commandBuffer];
+    id<MTLBlitCommandEncoder> blit=[cb blitCommandEncoder];
+    if(!blit)return 0;
+    [blit copyFromTexture:s.color toTexture:frame.texture];
+    [blit endEncoding];
+    [cb presentDrawable:frame];
+    [cb commit];
+    return 1;
+ }
+}
+
 int air_configure(void *ptr,unsigned w,unsigned h,int depth) {
  @autoreleasepool {
     AirSurface *s=(__bridge AirSurface *)ptr;
     if(!s || !w || !h || w>2048 || h>2048) return 0;
-    MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO];
+    MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:(s.windowed?MTLPixelFormatBGRA8Unorm:MTLPixelFormatRGBA8Unorm) width:w height:h mipmapped:NO];
     d.usage=MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-    d.storageMode=MTLStorageModeShared;
+    d.storageMode=s.windowed?MTLStorageModePrivate:MTLStorageModeShared;
     id<MTLTexture> color=[s.device newTextureWithDescriptor:d], ds=nil;
     if(depth){
         d.storageMode=MTLStorageModePrivate;
@@ -96,6 +125,7 @@ int air_clear(void *ptr,double r,double g,double b,double a,double z,unsigned st
 int air_read(void *ptr,void *dst,size_t bytes) {
  @autoreleasepool {
     AirSurface *s=(__bridge AirSurface *)ptr;
+    if(s.windowed)return 0;
     if(!s.partial && !air_render(ptr,1.))return 0;
     id<MTLTexture> t=s.color;
     if(!t || !dst || bytes!=t.width*t.height*4) return 0;
@@ -157,7 +187,7 @@ int air_upload(void *ptr,void *handle,const void *bytes,size_t size,unsigned lev
 }
 
 // Stage3D QuadBatch layout: xy, premultiplied RGBA, uv.
-static id<MTLRenderPipelineState> buildQuads(id<MTLDevice> device, BOOL blend) {
+static id<MTLRenderPipelineState> buildQuads(id<MTLDevice> device, BOOL blend, MTLPixelFormat format) {
     NSString *source=@"#include <metal_stdlib>\nusing namespace metal;\n"
     "struct V { packed_float2 xy; packed_float4 rgba; packed_float2 uv; };"
     "struct Out { float4 position [[position]]; float4 color; float2 uv; };"
@@ -174,7 +204,7 @@ static id<MTLRenderPipelineState> buildQuads(id<MTLDevice> device, BOOL blend) {
     d.vertexFunction=[lib newFunctionWithName:@"vs"];
     d.fragmentFunction=[lib newFunctionWithName:@"fs"];
     MTLRenderPipelineColorAttachmentDescriptor *a=d.colorAttachments[0];
-    a.pixelFormat=MTLPixelFormatRGBA8Unorm;
+    a.pixelFormat=format;
     a.blendingEnabled=blend;
     a.sourceRGBBlendFactor=a.sourceAlphaBlendFactor=MTLBlendFactorOne;
     a.destinationRGBBlendFactor=a.destinationAlphaBlendFactor=MTLBlendFactorOneMinusSourceAlpha;
@@ -187,8 +217,8 @@ int air_draw(void *ptr,void *texture,const void *vertices,unsigned bytes,const v
     if(!s.color || !vertices || !indices || !params || !count || bytes%32 || count%3)return 0;
     for(unsigned i=0;i<count;i++)if(((const uint16_t*)indices)[i]>=bytes/32)return 0;
     BOOL opaque=((const uint8_t *)params)[84]!=0;
-    if(opaque && !s.opaqueQuads)s.opaqueQuads=buildQuads(s.device,NO);
-    if(!opaque && !s.quads)s.quads=buildQuads(s.device,YES);
+    if(opaque && !s.opaqueQuads)s.opaqueQuads=buildQuads(s.device,NO,s.color.pixelFormat);
+    if(!opaque && !s.quads)s.quads=buildQuads(s.device,YES,s.color.pixelFormat);
     id<MTLRenderPipelineState> pipeline=opaque?s.opaqueQuads:s.quads;
     if(!pipeline)return 0;
     NSNumber *key=@(options&0xff100000);
@@ -222,7 +252,13 @@ static void interpolate(float *v,AirBatch *b,AirBatch *old,double t){
     NSUInteger n=b.vertices.length/32;
     for(NSUInteger i=0;i<n;i+=4){
         NSUInteger end=MIN(n,i+4);
+        // A reflection or a half turn would shrink the sprite to zero.
         BOOL stable=YES;
+        for(NSUInteger j=i+1;j<end && stable;j++){
+            NSUInteger a=i*8,b=j*8;
+            float dot=(v[b]-v[a])*(prev[b]-prev[a])+(v[b+1]-v[a+1])*(prev[b+1]-prev[a+1]);
+            if(dot<=0)stable=NO;
+        }
         for(NSUInteger j=i;j<end;j++){
             NSUInteger k=j*8;
             if(memcmp(v+k+6,prev+k+6,8) || fabsf(v[k]-prev[k])>96 || fabsf(v[k+1]-prev[k+1])>96){stable=NO;break;}
@@ -255,17 +291,22 @@ int air_render(void *ptr,double fraction){
     id<MTLRenderCommandEncoder> enc=[cb renderCommandEncoderWithDescriptor:pass];
     if(!enc)return 0;
     NSUInteger offset=0,i=0;
+    AirBatch *last=nil;
+    [enc setVertexBuffer:s.stream offset:0 atIndex:0];
     for(AirBatch *b in s.pending){
         unsigned char *dst=(unsigned char *)s.stream.contents+offset;
         memcpy(dst,b.vertices.bytes,b.vertices.length);
         if(fraction<1 && i<s.previous.count)interpolate((float *)dst,b,s.previous[i],fraction);
         memcpy(dst+b.vertices.length,b.indices.bytes,b.indices.length);
-        [enc setRenderPipelineState:b.pipeline];
-        [enc setVertexBuffer:s.stream offset:offset atIndex:0];
-        [enc setVertexBytes:b.params.bytes length:96 atIndex:1];
-        [enc setFragmentBytes:b.params.bytes length:96 atIndex:1];
-        [enc setFragmentTexture:b.texture atIndex:0];
-        [enc setFragmentSamplerState:b.sampler atIndex:0];
+        if(b.pipeline!=last.pipeline)[enc setRenderPipelineState:b.pipeline];
+        if(offset)[enc setVertexBufferOffset:offset atIndex:0];
+        if(!last || memcmp(last.params.bytes,b.params.bytes,96)){
+            [enc setVertexBytes:b.params.bytes length:96 atIndex:1];
+            [enc setFragmentBytes:b.params.bytes length:96 atIndex:1];
+        }
+        if(b.texture!=last.texture)[enc setFragmentTexture:b.texture atIndex:0];
+        if(b.sampler!=last.sampler)[enc setFragmentSamplerState:b.sampler atIndex:0];
+        last=b;
         [enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:b.indices.length/2 indexType:MTLIndexTypeUInt16 indexBuffer:s.stream indexBufferOffset:offset+b.vertices.length];
         offset=(offset+b.vertices.length+b.indices.length+255)&~(NSUInteger)255;
         i++;

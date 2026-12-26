@@ -15,7 +15,7 @@ mkdir -p "$air" "$app/Contents/MacOS" "$stage/analysis/recomp/air"
 cp Info.plist "$app/Contents/"
 . ./embed.sh
 cp avatar.jpg "$root/"
-echo 4 > "$root/launcher-version"
+echo 6 > "$root/launcher-version"
 cp translator/index.py abi.py "$air/../"
 cp air/{assets_air,audio_air,buffers_air,capture,draw_air,host,metal,platform_air,pointer_air,preview,run,save_air,swf_air,text_air,timing}.py "$air/"
 native(){
@@ -24,7 +24,7 @@ native(){
  clang -arch arm64 -fobjc-arc -Wall -Werror -O2 -dynamiclib "$@" -framework Foundation -Wl,-install_name,@rpath/air_"$name".dylib -o "$air/air_$name.dylib"
 }
 native audio air/audio.m -framework AVFoundation
-native metal air/metal.m -framework Metal -framework ImageIO -framework CoreGraphics -framework CoreText
+native metal air/metal.m -framework QuartzCore -framework Metal -framework ImageIO -framework CoreGraphics -framework CoreText
 native window window.m -framework GameController -framework AppKit -framework QuartzCore -framework CoreGraphics
 cp translator/{batch.py,engine.py,emit32.py,index.py,queue.txt,runtime.py} "$stage/analysis/recomp/"
 cp translator/air/{build,relink}.py "$stage/analysis/recomp/air/"

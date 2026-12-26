@@ -1,28 +1,30 @@
 # Experimental Recomp of SFHE
 
-0.0.1 (BETA) · Yuri4Darwin
+0.0.2 (BETA) · Yuri4Darwin
 
-I started this project to bring *Strike Force Heroes Extraction* back to life on Apple Silicon Macs (For now). If you still have the original iOS game, you can use the launcher to build a Mac app from your copy.
+I started this project to bring *Strike Force Heroes Extraction* back to life on Apple Silicon Macs. If you still have the original iOS game, you can use the launcher to build a Mac app from your copy.
 
 The Rust launcher uses static recompilation. It runs a translator that converts the game's ARMv7 instructions to C, then calls Clang to build an ARM64 library. When you press Play, a compatibility layer handles the calls the game expects from its original runtime, and Metal draws each frame.
 
 ## What works so far
 
-I've tested character selection, the first campaign mission (the second mission makes the recomp crash).  equipment combinations and long sessions still need testing. Long sessions can exhaust the game's 128 MiB heap. Online services are unavailable.
+I tested character selection, replay after defeat, and saving and reloading the first mission. An automated run finished Wetwork with simulated graphics. I also tested its tutorial and shooting on Metal. Later missions, equipment combinations and long sessions still need testing. Long sessions can exhaust the game's 128 MiB heap. Online services are unavailable. News, Games, Gift, social links and Game Center show an offline notice.
 
 ## Before you build
 
 You'll need your own copy of the Extraction HD IPA. This unofficial repository contains the source for the launcher, translator and runtime. It excludes game files, screenshots, compiled game code and saves. The game and its assets belong to their respective owners.
 
-This beta supports one IPA build. Before extracting anything, the launcher checks that the file's SHA-256 digest matches this value (idk yet if other IPAs works)
+This beta supports one IPA build. Before extracting anything, the launcher checks that the file's SHA-256 digest matches this value.
 
 ~~~text
 51cafc6522f7972549952270d28481b63dfa83ab3994d7b8807d37d1213840f3
 ~~~
 
-On an Apple Silicon Mac, install brew o macports. then rust with Cargo, Apple's Command Line Tools with Clang and `llvm-objdump`, and a framework build of Python 3. I tested this release with Python 3.15. Keep the Apple tools installed after building. The game uses them at startup.
+On an Apple Silicon Mac, install Rust with Cargo, Apple's Command Line Tools with Clang and `llvm-objdump`, and a framework build of Python 3. I tested this release with Python 3.15. Keep the Apple tools installed after building. The game uses them at startup.
 
 ## Build and play
+
+Runtime revision 6 requires a matching launcher and game. If the launcher finds only older builds, select your IPA to recompile. Your progress stays in its existing location.
 
 Run these commands from the repository root.
 
@@ -55,11 +57,15 @@ On a controller, move the cursor with the left stick or D-pad and hold Select to
 
 ## Display and debugging
 
+Turn off Watermark in the launcher to hide the bundled avatar and “recomp by Yuri4Darwin” credit. Both the watermark and FPS counter start enabled.
+
 Open `Debug…` before you play. Click Save to keep your changes or Cancel to discard them.
 
 - Frame rate limit defaults to 30 FPS. At 60 or 120 FPS, the renderer can draw intermediate positions between updates. Game logic still runs at 30 updates per simulated second. The frame rate you see depends on your Mac and the scene.
 - Show FPS counts frames submitted to the game window.
 - Generate logs is off by default. Turn it on before reproducing a bug. Each session gets a local file with timing, memory use and errors. Click `Open logs` to browse `~/Library/Logs/Experimental Recomp of SFHE`.
+
+The game window uses a Metal display layer. To diagnose a display issue, launch the game executable with `SFHE_READBACK=1` to use the previous presentation path. Screenshot capture also uses that path.
 
 ## Reporting a bug
 

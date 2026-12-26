@@ -99,7 +99,7 @@ fn supported(path: &Path) -> bool {
 fn ready(app: &Path) -> bool {
     let res = app.join("Contents/Resources");
     app.join("Contents/MacOS/ExtractionHD").is_file()
-        && fs::read_to_string(res.join("launcher-version")).is_ok_and(|v| v.trim() == "4")
+        && fs::read_to_string(res.join("launcher-version")).is_ok_and(|v| v.trim() == "6")
         && res.join("analysis/recomp/air/air_core.dylib").is_file()
         && res
             .join("extraction/Payload/Extraction HD.app/Root.swf")

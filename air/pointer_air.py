@@ -5,6 +5,7 @@ class Pointer:
     def __init__(self,a,main):
         self.air=a
         self.main=main
+        self.offline=None
         self.down=0
         self.point=a._display("flash.geom.Point")
 
@@ -26,4 +27,9 @@ class Pointer:
         if kind==208:
             pressed,self.down=self.down,0
             if pressed and self.hit(x,y)==pressed:
+                # These actions require unavailable web views or URL requests.
+                name=a.get(pressed,'mName')
+                if name and a.string(name) in ('news','games','gift','facebook','twitter','gamecenter'):
+                    if self.offline:self.offline(a.string(name))
+                    return
                 a.call(29,pressed,a.constants[687],1,1)
