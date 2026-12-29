@@ -1,6 +1,7 @@
 """Anteprima locale di Extraction HD. Non effettua accessi a servizi iOS."""
 import argparse,ctypes as C,time,sys,os
 from timing import fps_cap,samples,frame_delay
+import cheats
 
 def log(message):
     if os.getenv("SFHE_LOG")=="1":
@@ -47,8 +48,11 @@ def run(frames=0,automatic=False,window=True,capture=None,on_frame=None,*,save=T
     rate=fps_cap(os.getenv("SFHE_LIMIT"))
     log(f"Starting Metal, cap={rate}, logic=30 Hz")
     a=Air()
+    cheats.configure(a,os.getenv("SFHE_CHEATS"),os.getenv("SFHE_GOLD"))
+    if a.debug_cheats or a.debug_gold is not None:log(f"Debug cheats={a.debug_cheats}, progress saving disabled")
     if window and save:a.save_path=progress_path(Path.home())
     root=boot(a)
+    if a.debug_gold is not None:a.static("SD","gold",a.debug_gold)
     resize(a)
     a.static("Root","DEBUG",0)
     a.call(387,a.globals["SH"][1])
@@ -89,7 +93,7 @@ def run(frames=0,automatic=False,window=True,capture=None,on_frame=None,*,save=T
         if app:
             app.game_offline.argtypes=[C.c_int]
             app.game_offline.restype=None
-            pointer.offline=lambda name:app.game_offline({'games':0,'news':1,'gift':2,'facebook':3,'twitter':3,'gamecenter':3}[name])
+            pointer.offline=lambda name:app.game_offline({'games':0,'news':1,'gift':2,'facebook':3,'twitter':3,'gamecenter':3,'soon':4,'shop':5}[name])
         controls=DesktopInput(pointer,a.audio)
         tick=a._display("flash.events.Event")
         point=(C.c_double*2)()
@@ -122,6 +126,7 @@ def run(frames=0,automatic=False,window=True,capture=None,on_frame=None,*,save=T
                 for kind in (207,208):pointer.send(kind,512.,384.)
             for _ in range(8):
                 if not pump(a):break
+            if a.debug_cheats:cheats.apply(a,a.debug_cheats)
             a.fire('enterFrame',tick)
             if a.audio:a.audio.reap()
             if app:

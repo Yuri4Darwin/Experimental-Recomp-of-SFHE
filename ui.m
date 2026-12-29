@@ -1,6 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
-extern void start_job(const char *,int,const char *);
+extern void start_job(const char *,int,const char *,int);
 static NSColor *rgb(int c){
     return [NSColor colorWithSRGBRed:((c>>16)&255)/255. green:((c>>8)&255)/255. blue:(c&255)/255. alpha:1];
 }
@@ -18,7 +18,8 @@ static NSImage *asset(NSString *file){
     [bg drawInRect:NSMakeRect(0,0,328,488) angle:90];
     [rgb(0xff9c36) setFill]; NSRectFill(NSMakeRect(36,168,46,5));
     [@"SFHE" drawAtPoint:NSMakePoint(32,177) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:82 weight:NSFontWeightBlack],NSForegroundColorAttributeName:NSColor.whiteColor}];
-    [@"0.0.2 (BETA)" drawAtPoint:NSMakePoint(36,282) withAttributes:@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:18 weight:NSFontWeightBold],NSForegroundColorAttributeName:rgb(0xffad59)}];
+    [@"BETA 1.0.0" drawAtPoint:NSMakePoint(36,282) withAttributes:@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:18 weight:NSFontWeightBold],NSForegroundColorAttributeName:rgb(0xffad59)}];
+    [@"Commando" drawAtPoint:NSMakePoint(35,309) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:27 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:rgb(0xd9e6f4)}];
     [@"Yuri4Darwin" drawAtPoint:NSMakePoint(36,436) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:16 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:rgb(0xb7c9e6)}];
     [rgb(0x2a3241) setFill];
     for(int y=139;y<=291;y+=76)NSRectFill(NSMakeRect(364,y,352,1));
@@ -104,7 +105,7 @@ static void displayState(NSString *msg,NSString *title,int state){
         url=picker.URL;
     }
     displayState(playable?@"Starting Experimental Recomp of SFHE…":@"Preparing files…",@"",playable?3:2);
-    start_job(url.fileSystemRepresentation,(credit.state?1:0)|([NSUserDefaults.standardUserDefaults boolForKey:@"fps"]?2:0)|([NSUserDefaults.standardUserDefaults boolForKey:@"logs"]?4:0)|((int)limitFPS()<<8),encodeInput(currentProfile()).UTF8String);
+    start_job(url.fileSystemRepresentation,(credit.state?1:0)|([NSUserDefaults.standardUserDefaults boolForKey:@"fps"]?2:0)|([NSUserDefaults.standardUserDefaults boolForKey:@"logs"]?4:0)|(cheatMask<<3)|((int)limitFPS()<<8),encodeInput(currentProfile()).UTF8String,startingGold);
 }
 @end
 void update_ui(const char *msg,const char *title,int state){

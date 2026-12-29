@@ -1,6 +1,6 @@
 """Local compatibility host for the supplied ARMv7 AOT image, not an AIR SDK."""
 import xml.etree.ElementTree as ET
-import time,os,sys,struct,subprocess,ctypes as C,collections,math
+import mmap,time,os,sys,struct,subprocess,ctypes as C,collections,math
 from pathlib import Path
 here=Path(__file__).resolve().parent
 os.chdir(here.parents[2]);sys.path.insert(0,str(here.parent))
@@ -11,9 +11,25 @@ lib=C.CDLL(str(here/'air_core.dylib'))
 lib.dispatch.argtypes=[U,U,C.POINTER(U),C.POINTER(C.c_uint64),C.c_void_p,H,C.POINTER(U)]
 def read(m,p,t='I'):return struct.unpack_from('<'+t,m,p)[0]
 def write(m,p,v,t='I'):struct.pack_into('<'+t,m,p,v)
+def number_text(value):
+ # AIR displays shortest round-trip digits in fixed notation for [1e-6,1e21).
+ if math.isnan(value):return "NaN"
+ if math.isinf(value):return "-Infinity" if value<0 else "Infinity"
+ if not value:return "0"
+ if value<0:return "-"+number_text(-value)
+ mantissa,sep,exponent=repr(value).partition("e")
+ if not sep:return mantissa.removesuffix(".0")
+ power=int(exponent)
+ if not -6<=power<21:return f"{mantissa}e{power:+d}"
+ digits=mantissa.replace(".","")
+ point=power+1
+ if point<=0:return "0."+"0"*(-point)+digits
+ if point>=len(digits):return digits.ljust(point,"0")
+ return digits[:point]+"."+digits[point:]
+
 @lru_cache(None)
 def image():
- m=bytearray(1<<27);segments=[];sections={};off=28
+ m=bytearray(1<<24);segments=[];sections={};off=28
  for _ in range(read(ix.b,16)):
   cmd,n=struct.unpack_from('<II',ix.b,off)
   if cmd==1:
@@ -55,7 +71,13 @@ class Air(Platform,AssetsRuntime):
   self.clock_ns=clock_ns
   self.wall_offset=time.time_ns()-clock_ns();self.dates={}
   template,self.segments,self.rebases,self.imports,self.init=image()
-  self.m=bytearray(template);self.buffer=(C.c_ubyte*len(self.m)).from_buffer(self.m)
+  # Use the same bound as the translated loads and stores. Only touched pages
+  # occupy physical memory, and the cached image contains no unused heap.
+  capacity=lib.air_guest_capacity()
+  if not len(template)<=capacity<=1<<29:raise Stop("Invalid guest memory capacity")
+  self.m=mmap.mmap(-1,capacity,flags=mmap.MAP_PRIVATE|mmap.MAP_ANON)
+  self.m[:len(template)]=template
+  self.buffer=(C.c_ubyte*capacity).from_buffer(self.m)
   self.offline_services={}
   self.programs={}
   self.attr_cache={};self.decoded={}
@@ -263,6 +285,8 @@ class Air(Platform,AssetsRuntime):
   value=self.get(obj,name)
   if field[1]=='String':r[0]=value|2
   elif field[1]=='Array':r[0]=value|1
+  # Object slots already hold a tagged atom, including nested enemy attributes.
+  elif field[1]=='Object':r[0]=value
   elif field[1] in ('uint','int','Number'):
    if field[1]!='Number' and -(1<<28)<=value<1<<28:r[0]=(value<<3|6)&0xffffffff
    else:
@@ -274,15 +298,19 @@ class Air(Platform,AssetsRuntime):
   if k==0xff000040 and 68<=r[0]<=72:
    r[0]-=64;return 0
   try:
-   if k==0x24ed50 and r[2] not in self.multinames and r[13]<=r[2]<=len(self.m)-4:
+   if k in (0x24ed50,0x24e6e8) and r[2] not in self.multinames and r[13]<=r[2]<=len(self.m)-4:
     # Armory swipes construct field names on the guest stack.
     obj=r[1]&~7
     key=self.u(r[2])
     if key in self.decoded or key in self.constants.values():
      name=self.string(key)
-     if obj in self.dictionaries:
+     if k==0x24e6e8:
+      # Store the tagged value directly, just like a named property write.
+      if self.obj.get(obj,("",))[0]=="Object#host" and obj in self.dictionaries:
+       self.dictionaries[obj][name]=r[3];r[0]=4;return 0
+     elif obj in self.dictionaries:
       r[0]=self.dictionaries[obj].get(name,4);return 0
-     if self.obj.get(obj,("",))[0].startswith("Stats_"):
+     elif self.obj.get(obj,("",))[0].startswith("Stats_"):
       result=self.stats_property(r,obj,name)
       if result!=99:return result
    if k in (0x3534a4,0x353404,0x51b69c,0x51fc74,0x51dc80,0x244bbc,0x51bb44,0x5357bc,0x2316c4,0x24506c,0x51c598,0x51c78c,0x51bf64,0x51d2b0,0x51a9d0,0x51c37c,0x51d7dc,0x234ffc,0x2276b0,0x24b8b8,0x1cb59c,0x24ed50,0x51a85c,0x51add8):
@@ -370,6 +398,19 @@ class Air(Platform,AssetsRuntime):
     obj,idx,x,y=struct.unpack_from("<IIdd",self.m,r[13])
     if obj!=r[2] or obj&~7 not in self.obj:return 1
     self.send(obj&~7,self.multinames[r[1]],idx,x,y);r[0]=4;return 0
+   if k==0x51cff0 and r[3]==0xa0000000 and self.multinames.get(r[1])=="setFall":
+    coin=r[2]&~7
+    if self.obj.get(coin,("",))[0]!="Coin":return 99
+    self.send(coin,"setFall")
+    r[0]=4;return 0
+   if k==0x51cff0 and r[3]==0xa9000000 and self.multinames.get(r[1])=="setActive":
+    # Player.takeCover may revisit a wave after an enemy slot was cleared.
+    if site==0x47292c and r[2]==1:
+     r[0]=4;return 0
+    enemy=r[2]&~7
+    if self.obj.get(enemy,("",))[0]!="Enemy":return 99
+    self.send(enemy,"setActive",int(bool(self.u(r[13]+4))))
+    r[0]=4;return 0
    if k==0x51cff0 and r[3] in (0xa0000000,0xa9000000) and self.multinames.get(r[1])=="removeFromParent" and r[2]&~7 in self.obj:
     self.send(r[2]&~7,"removeFromParent",self.u(r[13]+4) if r[3]==0xa9000000 else 0);r[0]=4;return 0
    if k==0x51cff0 and r[3]==0xa0000000 and self.multinames.get(r[1]) in ("Update","destroy","dispose","removed") and r[2]&~7 in self.obj:
@@ -436,6 +477,9 @@ class Air(Platform,AssetsRuntime):
      p=self.alloc(8);write(self.m,p,n,'d');r[0]=p|7
     return 0
    if k in (0x1cd7c4,0x2fa100,0x1cd66c):return 99
+   if k==0x221d58 and site==0x1c9a9c and r[3]==0 and self.u(r[13])==15:
+    value=struct.unpack('<d',struct.pack('<2I',r[1],r[2]))[0]
+    r[0]=self.intern(number_text(value));return 0
    if k==0x1c9908 and r[1] in (5,13):
     r[0]=self.intern("true" if r[1]==13 else "false");return 0
    if k==0x1c9908 and r[1]&~7 not in self.xmlattrs:return 99
@@ -534,10 +578,23 @@ class Air(Platform,AssetsRuntime):
     p=r[2]&~7
     if self.obj.get(p,("",))[0] not in ("TextureAtlas","StarlingTextureAtlas"):return 1
     r[0]=self.send(p,"getRegion",self.u(r[13]+4))|1;return 0
+   if k==0x51cff0 and r[3]==0xa7000000 and self.multinames.get(r[1])=='push':
+    items=self.arrays.get(r[2]&~7)
+    if items is None:return 99
+    if len(items)>=65536 or self.u(r[13])!=r[2]:return 1
+    items.append(self.import_atom(C.c_int32(self.u(r[13]+4)).value))
+    r[0]=4;return 0
    if k==0x51d2b0 and self.multinames.get(r[1])=='indexOf':
     t=r[2]&~7
-    if r[3] in (0xa8000000,0xa6000000) and t in self.arrays:
-     arg=read(self.m,r[13]+4,'d' if r[3]==0xa6000000 else 'I')
+    if r[3]==0xa5000000 and r[2]&7==2:
+     # String.indexOf returns a signed atom measured in UTF-16 code units.
+     text=self.string(t).encode("utf-16-le","surrogatepass")
+     needle=self.string(self.u(r[13]+4)).encode("utf-16-le","surrogatepass")
+     idx=text.find(needle)
+     while idx>=0 and idx%2:idx=text.find(needle,idx+1)
+     r[0]=self.import_atom(idx//2);return 0
+    if r[3] in (0xa8000000,0xa6000000,0xa7000000) and t in self.arrays:
+     arg=read(self.m,r[13]+4,{0xa6000000:'d',0xa7000000:'i',0xa8000000:'I'}[r[3]])
      def matches(v):
       if v&7==6:return C.c_int32(v).value>>3==arg
       return v&7==7 and read(self.m,v&~7,'d')==arg
@@ -1174,6 +1231,12 @@ class Air(Platform,AssetsRuntime):
      r[0]=13 if self.get(obj,name) else 5;return 0
     if self.obj.get(obj,("",))[0].startswith("Stats_"):
      if name in self.layouts[self.obj[obj][0]][1]:return self.stats_property(r,obj,name)
+    if self.obj.get(obj,("",))[0]=="Enemy":
+     if name=="stats":
+      r[0]=self.get(obj,"stats")|1;return 0
+     if name=="dead":
+      # Cover checks read a uint state, including values above one.
+      return self.stats_property(r,obj,name)
     if name=="length" and obj in self.arrays:
      r[0]=(len(self.arrays[obj])<<3)|6;return 0
     if name in ("pivotX","pivotY","transformationMatrix","width","height","x","y","scaleX","scaleY","alpha") and "mPivotX" in self.layouts.get(self.obj.get(obj,(None,))[0],(0,{}))[1]:
@@ -1304,7 +1367,8 @@ class Air(Platform,AssetsRuntime):
   argv.append(self.env[j]);sp=0xff0000-self.depth*0x10000
   r=(U*16)(*argv[:4]);r[13]=sp;r[14]=0xfff00000
   for i,x in enumerate(argv[4:]):self.put(sp+4*i,x)
-  d=(C.c_uint64*16)();trace=(U*391)(96000000 if j in (203,1054,1085,1168,1261,1376) else 8000000 if j in (49,185,439,441,1022,1083,1133,1162,1167) else 250000,0,0,0,0,self.traceglobal)
+  # Bullet.Update (1637) can also trigger a full explosion and its effects.
+  d=(C.c_uint64*16)();trace=(U*391)(96000000 if j in (203,1054,1085,1168,1261,1376) else 8000000 if j in (49,185,439,441,1022,1083,1133,1162,1167,1637) else 250000,0,0,0,0,self.traceglobal)
   prev=self.u(self.core+52)
   oldframe=self.u(self.core+180)
   self.depth+=1
