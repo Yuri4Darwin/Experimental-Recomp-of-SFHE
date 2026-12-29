@@ -7,6 +7,8 @@ import tempfile
 
 class SaveRuntime:
     save_path = None
+    debug_cheats = 0
+    debug_gold = None
 
     def export_atom(self, atom, depth=0):
         if depth>32: raise ValueError('save nesting')
@@ -51,13 +53,15 @@ class SaveRuntime:
             fields=json.loads(path.read_text(encoding='utf-8'))
             if not isinstance(fields,dict) or fields.get('savedBefore') is not True:
                 raise ValueError('invalid save')
+            if self.debug_gold is not None:
+                fields['gold'] = self.debug_gold
             return self.import_atom(fields)&~7
         return self.import_atom({})&~7
 
     def flush_save(self,shared):
         data=self.export_atom(self.save_data_by_id[shared]|1)
         path=self.save_path
-        if path is None:
+        if path is None or self.debug_cheats or self.debug_gold is not None:
             self.session_snapshot=data
             return
         text=json.dumps(data,ensure_ascii=False,allow_nan=False)

@@ -19,7 +19,7 @@
 @property(strong) NSArray<AirBatch *> *previous;
 @property(strong) id<MTLBuffer> stream;
 @property MTLClearColor background;
-@property BOOL clearColor,partial,windowed;
+@property BOOL clearColor,partial,windowed,verifyUploads;
 
 @property(strong) id<MTLCommandQueue> queue;
 @property(strong) id<MTLTexture> color;
@@ -33,6 +33,8 @@ void *air_open(void) {
  @autoreleasepool {
     AirSurface *s=[AirSurface new];
     s.samplers=[NSMutableDictionary dictionary];s.pending=[NSMutableArray array];
+    const char *verify=getenv("SFHE_VERIFY_UPLOADS");
+    s.verifyUploads=verify && !strcmp(verify,"1");
     s.device=MTLCreateSystemDefaultDevice();
     s.queue=[s.device newCommandQueue];
     return s.queue ? (__bridge_retained void *)s : NULL;
@@ -52,10 +54,15 @@ int air_present(void *ptr,void *layer){
     AirSurface *s=(__bridge AirSurface *)ptr;
     CAMetalLayer *screen=(__bridge CAMetalLayer *)layer;
     if(!s.windowed || !screen || !s.color || screen.device!=s.device)return 0;
+    if(screen.framebufferOnly || screen.pixelFormat!=s.color.pixelFormat)return 0;
+    // Keep the game resolution fixed when window or display scaling changes.
+    CGSize target=CGSizeMake(s.color.width,s.color.height);
+    if(!CGSizeEqualToSize(screen.drawableSize,target))screen.drawableSize=target;
     id<CAMetalDrawable> frame=[screen nextDrawable];
     if(!frame)return 2;
-    if(frame.texture.width!=s.color.width || frame.texture.height!=s.color.height ||
-       frame.texture.pixelFormat!=s.color.pixelFormat)return 0;
+    if(frame.texture.pixelFormat!=s.color.pixelFormat)return 0;
+    // A drawable queued before the resize can still have the old dimensions.
+    if(frame.texture.width!=s.color.width || frame.texture.height!=s.color.height)return 2;
     // The same queue orders the copy before the next write to the color target.
     id<MTLCommandBuffer> cb=[s.queue commandBuffer];
     id<MTLBlitCommandEncoder> blit=[cb blitCommandEncoder];
@@ -171,6 +178,8 @@ int air_upload(void *ptr,void *handle,const void *bytes,size_t size,unsigned lev
     CGContextDrawImage(ctx,CGRectMake(0,h-dh,dw,dh),image);
     CGContextRelease(ctx);CGImageRelease(image);
     [tex replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:level withBytes:rgba.bytes bytesPerRow:stride];
+    // Shared texture writes are synchronous. GPU readback is a diagnostic only.
+    if(!s.verifyUploads)return 1;
     NSUInteger pitch=(stride+255)&~(NSUInteger)255;
     id<MTLBuffer> out=[s.device newBufferWithLength:pitch*h options:MTLResourceStorageModeShared];
     if(!out) return 0;

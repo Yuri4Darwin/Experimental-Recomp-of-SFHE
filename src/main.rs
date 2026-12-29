@@ -32,6 +32,18 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+fn cheats(flags: i32) -> i32 {
+    (flags >> 3) & 7
+}
+#[test]
+fn independent_cheats() {
+    for mask in 0..=7 {
+        let flags = (120 << 8) | (mask << 3) | 7;
+        assert_eq!(cheats(flags), mask);
+        assert_eq!(cap(flags), 120);
+        assert_eq!(switches(flags), ("1", "1"));
+    }
+}
 fn cap(flags: i32) -> i32 {
     match flags >> 8 {
         60 => 60,
@@ -99,7 +111,7 @@ fn supported(path: &Path) -> bool {
 fn ready(app: &Path) -> bool {
     let res = app.join("Contents/Resources");
     app.join("Contents/MacOS/ExtractionHD").is_file()
-        && fs::read_to_string(res.join("launcher-version")).is_ok_and(|v| v.trim() == "6")
+        && fs::read_to_string(res.join("launcher-version")).is_ok_and(|v| v.trim() == "12")
         && res.join("analysis/recomp/air/air_core.dylib").is_file()
         && res
             .join("extraction/Payload/Extraction HD.app/Root.swf")
@@ -245,13 +257,18 @@ fn build(ipa: &Path, base: &Path, resources: &Path, report: impl Fn(&str)) -> io
     fs::rename(&app, dest.join(GAME))?;
     Ok(dest.join(GAME))
 }
-fn launch(app: &Path, flags: i32, profile: &CStr, log: Option<&fs::File>) -> io::Result<()> {
+fn launch(app: &Path, flags: i32, gold: i32, profile: &CStr, log: Option<&fs::File>) -> io::Result<()> {
     let (credit, fps) = switches(flags);
     let mut game = Command::new(app.join("Contents/MacOS/ExtractionHD"));
     if let Some(file) = log {
         game.stdout(file.try_clone()?).stderr(file.try_clone()?);
     }
+    game.env_remove("SFHE_GOLD");
+    if (0..=99_999_999).contains(&gold) {
+        game.env("SFHE_GOLD", gold.to_string());
+    }
     let status = game
+        .env("SFHE_CHEATS", cheats(flags).to_string())
         .env("SFHE_LIMIT", cap(flags).to_string())
         .env("SFHE_LOG", if log.is_some() { "1" } else { "0" })
         .env("EXTRACTION_CREDIT", credit)
@@ -298,7 +315,7 @@ fn update(message: &str, state: i32) {
 }
 #[cfg(not(test))]
 #[no_mangle]
-pub unsafe extern "C" fn start_job(path: *const c_char, flags: i32, input: *const c_char) {
+pub unsafe extern "C" fn start_job(path: *const c_char, flags: i32, input: *const c_char, gold: i32) {
     let profile = CStr::from_ptr(input).to_owned();
     let source = if path.is_null() {
         None
@@ -336,7 +353,7 @@ pub unsafe extern "C" fn start_job(path: *const c_char, flags: i32, input: *cons
             .map(|_| ())
         } else if let Some(game) = find_game() {
             update("Game running", 3);
-            launch(&game, flags, &profile, session.as_ref())
+            launch(&game, flags, gold, &profile, session.as_ref())
         } else {
             Err(io::Error::other(
                 "Game files are missing. Recompile from your IPA.",

@@ -19,6 +19,41 @@ class Pointer:
             target=a.get(target,'mParent')
         return 0
 
+    def unavailable(self, button):
+        a = self.air
+        key = a.get(button, 'mName')
+        name = a.string(key) if key else ''
+        if name in ('news', 'games', 'gift', 'facebook', 'twitter', 'gamecenter'):
+            return name
+        if name == 'leaderboard':
+            return 'gamecenter'
+        if name == 'purchases':
+            return 'shop'
+        if name != 'buy':
+            return None
+
+        # The armory reuses Buy for local purchases, Play and external links.
+        scene = a.get(button, 'mParent')
+        while scene and scene != self.main:
+            if a.obj[scene][0] == 'Scene_Armory':
+                break
+            scene = a.get(scene, 'mParent')
+        if not scene or scene == self.main or a.get(scene, 'butBuy') != button:
+            return None
+        chain = a.get(scene, 'curChain')
+        kind = a.string(a.get(chain, 'type'))
+        if kind == 'shop':
+            return 'shop'
+        if kind in ('gun', 'char'):
+            catalog = 'Stats_Guns' if kind == 'gun' else 'Stats_Chars'
+            items = a.vectors[a.static(catalog, 'itemAr')]
+            index = a.get(chain, 'selectNum')
+            if 0 <= index < len(items) and a.string(a.get(items[index], 'id')) == 'soon':
+                return 'soon'
+        if kind == 'map' and a.string(a.static('Stats_Maps', 'title')) == 'Coming Soon!':
+            return 'soon'
+        return None
+
     def send(self,kind,x,y):
         if kind not in (207,208,209):raise ValueError('pointer event')
         a=self.air
@@ -27,9 +62,9 @@ class Pointer:
         if kind==208:
             pressed,self.down=self.down,0
             if pressed and self.hit(x,y)==pressed:
-                # These actions require unavailable web views or URL requests.
-                name=a.get(pressed,'mName')
-                if name and a.string(name) in ('news','games','gift','facebook','twitter','gamecenter'):
-                    if self.offline:self.offline(a.string(name))
+                notice = self.unavailable(pressed)
+                if notice:
+                    if self.offline:
+                        self.offline(notice)
                     return
                 a.call(29,pressed,a.constants[687],1,1)

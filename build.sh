@@ -15,9 +15,9 @@ mkdir -p "$air" "$app/Contents/MacOS" "$stage/analysis/recomp/air"
 cp Info.plist "$app/Contents/"
 . ./embed.sh
 cp avatar.jpg "$root/"
-echo 6 > "$root/launcher-version"
+echo 12 > "$root/launcher-version"
 cp translator/index.py abi.py "$air/../"
-cp air/{assets_air,audio_air,buffers_air,capture,draw_air,host,metal,platform_air,pointer_air,preview,run,save_air,swf_air,text_air,timing}.py "$air/"
+cp air/{assets_air,audio_air,buffers_air,capture,cheats,draw_air,host,metal,platform_air,pointer_air,preview,run,save_air,swf_air,text_air,timing}.py "$air/"
 native(){
  local name=$1
  shift
